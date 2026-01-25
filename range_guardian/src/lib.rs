@@ -9,10 +9,32 @@ pub mod verifier;
 
 pub use error::Error;
 pub use prover::create_proof;
+pub use prover::create_multi_proof;
+pub use prover::create_batch_proof;
+pub use prover::create_arithmetic_multi_proof;
 pub use verifier::verify_proof;
+pub use verifier::verify_multi_proof;
+pub use verifier::verify_batch_proof;
+pub use verifier::verify_arithmetic_multi_proof;
+
 
 pub use bulletproofs::{BulletproofGens, PedersenGens, RangeProof};
 pub use curve25519_dalek::ristretto::CompressedRistretto;
+
+/// Computes the number of bits needed for a range proof.
+pub fn choose_nbits_for_range(upper_bound: usize) -> usize {
+    let min_bits = if upper_bound == 0 {
+        1usize
+    } else {
+        64 - upper_bound.leading_zeros() as usize
+    };
+    match min_bits {
+        0..=8 => 8,
+        9..=16 => 16,
+        17..=32 => 32,
+        _ => 64,
+    }
+}
 
 /// A struct to hold the expensive-to-generate cryptographic parameters.
 ///
@@ -29,36 +51,16 @@ impl RangeGens {
     /// Create new generators.
     ///
     /// # Arguments
-    /// * `bits`: The maximum bit-length of the *range* (e.g., 64).
-    ///   This must be large enough for `nbits` calculated from `max - min`.
-    /// * `parties`: The number of parties for aggregation (use 1 for single proofs).
-    pub fn new(min:usize, max: usize) -> Self {
-        let range = max - min; // upper bound for either v1 or v2
-
-        let nbits = Self::choose_nbits_for_range(range);
-        println!("nbits :{:?}",nbits);
+    /// * `max_nbits`: The maximum bit-length for the ranges.
+    /// * `max_proofs`: The maximum number of range proofs.
+    pub fn new(max_nbits: usize, max_proofs: usize) -> Self {
         RangeGens {
-            bullet_gens: BulletproofGens::new(nbits, 2),
+            bullet_gens: BulletproofGens::new(max_nbits, max_proofs),
             ped_gens: PedersenGens::default(),
-            nbits
+            nbits: max_nbits
         }
     }
 
-
-/// Computes the number of bits needed for a range proof.
-fn choose_nbits_for_range(upper_bound: usize) -> usize {
-    let min_bits = if upper_bound == 0 {
-        1usize
-    } else {
-        64 - upper_bound.leading_zeros() as usize
-    };
-    match min_bits {
-        0..=8 => 8,
-        9..=16 => 16,
-        17..=32 => 32,
-        _ => 64,
-    }
-}
 
 }
 
@@ -114,9 +116,11 @@ mod tests {
     #[test]
     fn test_valid_proof_lifecycle() {
         let (min, max, val) = (50000, 100000, 99999);
-        
+
         // 1. Setting up the generator
-        let gens=RangeGens::new(min, max);
+        let range = max - min;
+        let nbits = crate::choose_nbits_for_range(range);
+        let gens = RangeGens::new(nbits, 2);
         // 2. Prover
         let proof_data = create_proof(&gens, val, min, max,PROOF_TRANSCRIPT_LABEL).unwrap();
 
@@ -128,7 +132,9 @@ mod tests {
     #[test]
     fn test_invalid_value_too_low() {
         let (min, max, val) = (50000, 100000, 4999);
-        let gens=RangeGens::new(min, max);
+        let range = max - min;
+        let nbits = crate::choose_nbits_for_range(range);
+        let gens = RangeGens::new(nbits, 2);
         // create_proof should fail fast
         let result = create_proof(&gens, val, min, max,PROOF_TRANSCRIPT_LABEL);
         let result = verify_proof(&gens, &result.unwrap(), min, max,PROOF_TRANSCRIPT_LABEL);
@@ -138,7 +144,9 @@ mod tests {
     #[test]
     fn test_invalid_value_too_high() {
         let (min, max, val) = (50000, 100000, 100005);
-        let gens=RangeGens::new(min, max);
+        let range = max - min;
+        let nbits = crate::choose_nbits_for_range(range);
+        let gens = RangeGens::new(nbits, 2);
 
         let result = create_proof(&gens, val, min, max,PROOF_TRANSCRIPT_LABEL);
         let result = verify_proof(&gens, &result.unwrap(), min, max,PROOF_TRANSCRIPT_LABEL);
@@ -149,13 +157,15 @@ mod tests {
     #[test]
     fn test_verification_fails_with_wrong_range() {
        let (min, max, val) = (50000, 100000, 75000);
-        let gens=RangeGens::new(min, max);
+        let range = max - min;
+        let nbits = crate::choose_nbits_for_range(range);
+        let gens = RangeGens::new(nbits, 2);
 
         // Create a valid proof
         let proof_data = create_proof(&gens, val, min, max,PROOF_TRANSCRIPT_LABEL).unwrap();
 
         // Try to verify with a different range
-        let (wrong_min, wrong_max) = (60000, 110000);
+        let (wrong_min, wrong_max) = (0, 100000);
 
         // This fails because the `nbits` calculation is different,
         // which alters the transcript used for verification.
@@ -186,7 +196,7 @@ mod tests {
         let max_salary: usize = 100000;
 
         // Your code used `BulletproofGens::new(128, 1)`
-        let gens = RangeGens::new(1, 128);
+        let gens = RangeGens::new(128, 1);
 
         // The verification should SUCCEED, as the logic bug
         // proved 0, which is valid for the calculated bit-range.
@@ -211,13 +221,34 @@ mod tests {
             proof_bytes,
             commitment_bytes:vec![commitment1_bytes,commitment2_bytes],
             label:b"income_proof"
-            
+
         };
-        let gens=RangeGens::new(50000, 90000);
+        let range = 90000 - 50000;
+        let nbits = crate::choose_nbits_for_range(range);
+        let gens = RangeGens::new(nbits, 2);
 
         // 3. Verifier
         let result = verify_proof(&gens, &proof_data, 50000, 90000,&proof_data.label);
         println!("{result:?}");
         assert!(result.is_ok());
     }
+
+    #[test]
+    fn test_arithmetic_proof() {
+        let derived = vec![(15000, 10000, 20000), (16000, 10000, 20000)]; // Two derived values in range
+        let mut max_range = 0;
+        for (_, min, max) in &derived {
+            let r = max - min;
+            if r > max_range { max_range = r; }
+        }
+        let nbits = crate::choose_nbits_for_range(max_range);
+        let num_vars = derived.len();
+        let gens = RangeGens::new(nbits, num_vars);
+        let proof_data = create_arithmetic_multi_proof(&gens, vec![], derived.clone(), PROOF_TRANSCRIPT_LABEL).unwrap();
+        let derived_ranges: Vec<_> = derived.into_iter().map(|(_, min, max)| (min, max)).collect();
+        let result = verify_arithmetic_multi_proof(&gens, &proof_data, vec![], derived_ranges, PROOF_TRANSCRIPT_LABEL);
+        assert!(result.is_ok());
+    }
+
+
 }

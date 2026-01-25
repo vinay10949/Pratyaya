@@ -13,9 +13,21 @@ path = "src/lib.rs"
 name = "salary"
 path = "src/examples/salary.rs"
 
+[[example]]
+name = "multi_proof"
+path = "src/examples/multi_proof.rs"
+
+[[example]]
+name = "arithmetic"
+path = "src/examples/arithmetic.rs"
+
+[[example]]
+name = "comparison"
+path = "src/examples/comparison.rs"
+
 [dependencies]
 # Cryptography
-curve25519-dalek = "4.1.3"
+curve25519-dalek = "4.1.2"
 merlin = "3.0.0"
 bulletproofs = "5.0.0"
 

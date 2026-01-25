@@ -1,5 +1,5 @@
 use std::env;
-use range_guardian::{create_proof, verify_proof, Error, RangeGens};
+use range_guardian::{create_proof, verify_proof, RangeGens};
 
 fn main() {
     /// Transcript label used for domain separation
@@ -34,7 +34,9 @@ fn main() {
     // --- 2. Setup public parameters ---
     //
     // These are public cryptographic generators that can be reused.
-    let gens = RangeGens::new(min_salary, max_salary);
+    let range = max_salary - min_salary;
+    let nbits = range_guardian::choose_nbits_for_range(range);
+    let gens = RangeGens::new(nbits, 2);
 
     // --- 3. Prover: Create the proof ---
     println!("\n--- Prover ---");
@@ -73,8 +75,8 @@ fn main() {
 
     // --- 5. DEMO: Show verification failure with wrong public range ---
     println!("\n--- DEMO: Verifying with wrong range ---");
-    let wrong_min = min_salary + 10_000;
-    let wrong_max = max_salary - 10_000;
+    let wrong_min = 0;
+    let wrong_max = max_salary;
     println!("Verifying proof against incorrect range [{}, {}]...", wrong_min, wrong_max);
 
     match verify_proof(&gens, &proof_data, wrong_min, wrong_max, PROOF_TRANSCRIPT_LABEL) {
